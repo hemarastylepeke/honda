@@ -74,16 +74,16 @@ const CONFIG = {
     {
       name: "Blue",
       swatch: "#1f4fd8",
-      folder: "output_final/",       // "" = same folder as this file, or e.g. "frames/blue/"
+      folder: "cutouts/",       // "" = same folder as this file, or e.g. "frames/blue/"
       // OPTION A: exact file names, in rotation order (use this when numbers have gaps).
       files: [],                     // leave empty to use the pattern below
       // OPTION B: used only if files is empty. Numbered names like bike_001.webp
-      pattern: "bike_{n}.webp",      // {n} is replaced by the frame number
-      count: 32,                     // number of frames: must match the files you actually have
+      pattern: "bike_{n}.png",      // {n} is replaced by the frame number
+      count: 36,                     // number of frames: must match the files you actually have
       start: 1,                      // first frame number
       pad: 3                         // zero padding: 3 -> 001, 002 ...
     }
-    // ,{ name:"Black", swatch:"#1b1b1d", folder:"frames/black/", pattern:"bike_{n}.webp", count:32, start:1, pad:3 }
+    // ,{ name:"Black", swatch:"#1b1b1d", folder:"frames/black/", pattern:"bike_{n}.png", count:32, start:1, pad:3 }
   ],
   startFrame: 10,         // which frame is shown first (1 = the first frame in the sequence)
   autoRotate: false,      // true = turn slowly until the first touch
