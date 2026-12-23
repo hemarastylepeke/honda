@@ -1,3 +1,4 @@
 # keep only the final frames in the repo
 *.png
 _contact_sheet.png
+images/

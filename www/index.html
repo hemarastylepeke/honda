@@ -72,16 +72,16 @@ const CONFIG = {
   // One entry per paint colour. Add more entries to show swatches.
   colors: [
     {
-      name: "Blue",
-      swatch: "#1f4fd8",
-      folder: "cutouts/",       // "" = same folder as this file, or e.g. "frames/blue/"
+      name: "Red",
+      swatch: "#a3121a",
+      folder: "output/",  // "" = same folder as this file, or e.g. "frames/blue/"
       // OPTION A: exact file names, in rotation order (use this when numbers have gaps).
       files: [],                     // leave empty to use the pattern below
       // OPTION B: used only if files is empty. Numbered names like bike_001.webp
       pattern: "bike_{n}.webp",      // {n} is replaced by the frame number
       count: 36,                     // number of frames: must match the files you actually have
       start: 1,                      // first frame number
-      pad: 3                         // zero padding: 3 -> 001, 002 ...
+      pad: 1                         // 1 -> bike_1, bike_2 ... (use 3 for bike_001)
     }
     // ,{ name:"Black", swatch:"#1b1b1d", folder:"frames/black/", pattern:"bike_{n}.webp", count:32, start:1, pad:3 }
   ],
@@ -91,20 +91,50 @@ const CONFIG = {
   dragWidthsPerTurn: 1.0, // stage widths you must drag for one full turn (higher = slower)
   invertDrag: false,      // set true if the bike turns the wrong way
   padding: 0.02,          // empty margin around the frame (fraction of the stage)
-  zoom: 1.1               // 1 = fit the whole frame; larger makes the bike bigger (edges of the frame get cropped)
+  zoom: 1.1,              // 1 = fit the whole frame; larger makes the bike bigger (edges of the frame get cropped)
+  align: false,           // use <folder>/align.json (made by align_frames.py) to keep size, ground line and centre constant
+  maxFrameWidth: 1440     // frames are shrunk once to this width after loading: much less memory, no re-decoding while dragging
 };
 /* ----------------------------------------------- */
 
 const $ = id => document.getElementById(id);
 const stage = $("stage"), canvas = $("c"), ctx = canvas.getContext("2d");
 let frames = [], n = 0, pos = 0, vel = 0, dragging = false, auto = CONFIG.autoRotate;
-let lastX = 0, lastT = 0, shown = -1, token = 0, started = false, hintDismissed = false, previewImg = null;
+let view = 0;   // position on screen; eases towards pos
+let lastX = 0, lastT = 0, shown = -1, token = 0, started = false, hintDismissed = false, previewImg = null, alignInfo = null;
 
 const BADGE_360 = '<div class="t360">360°</div>' +
   '<svg viewBox="0 0 60 24" aria-hidden="true"><path d="M5 8C5 21 55 21 55 9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M55 4.5 51 10.5H59Z" fill="currentColor"/></svg>' +
   '<div class="tview">view</div>';
 
 const frameUrl = (c, i) => c.folder + c.pattern.replace("{n}", String(i + c.start).padStart(c.pad, "0"));
+
+/* per-frame measurements (size, ground line, centre) written by align_frames.py; optional */
+const alignCache = {};
+function loadAlign(folder) {
+  if (!CONFIG.align) return Promise.resolve(null);
+  return alignCache[folder] || (alignCache[folder] = fetch(folder + "align.json")
+    .then(r => r.ok ? r.json() : null)
+    .then(j => {
+      if (!j || !j.frames || !j.frames.length) return null;
+      const by = {}, fr = j.frames, med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+      fr.forEach(f => by[f.file] = f);
+      return { by, h: med(fr.map(f => f.h)), gy: med(fr.map(f => f.gy)),
+               rw: Math.max(...fr.map(f => f.w)), rh: Math.max(...fr.map(f => f.h_img)) };
+    })
+    .catch(() => null));
+}
+
+/* shrink a loaded image once, so dragging never has to decode or downscale a huge picture */
+async function toFrame(img, url) {
+  const w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, CONFIG.maxFrameWidth / w);
+  let src = img;
+  try {                                              // decoded once and kept ready to draw
+    src = await createImageBitmap(img, { resizeWidth: Math.round(w * k), resizeHeight: Math.round(h * k), resizeQuality: "high" });
+  } catch (e) { /* older browser: draw the image itself */ }
+  const name = decodeURIComponent(url.split("/").pop());
+  return { src, w, h, a: (alignInfo && alignInfo.by[name]) || null };
+}
 
 function setBadge(html, visible) {
   const b = $("badge");
@@ -136,6 +166,7 @@ async function loadImages(urls, myToken, firstIdx) {
     while (next < order.length) {
       const i = order[next++];
       out[i] = await loadOne(urls[i], 2);           // retry twice if a request fails
+      if (out[i]) out[i] = await toFrame(out[i], urls[i]);
       if (myToken !== token) return;
       done++;
       if (i === firstIdx && out[i]) { previewImg = out[i]; paintImage(out[i]); }   // show it behind the loader
@@ -150,13 +181,15 @@ async function loadImages(urls, myToken, firstIdx) {
   return ok;
 }
 
-async function useUrls(urls, firstIdx) {
+async function useUrls(urls, firstIdx, folder) {
   const my = ++token;
   frames = []; n = 0; shown = -1; previewImg = null;
   $("msg").hidden = true;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   $("topbar").style.opacity = 1; setProgress(0);
   setBadge('<span class="pct">0%</span>', true);
+  alignInfo = await loadAlign(folder);
+  if (my !== token) return false;
   const imgs = await loadImages(urls, my, firstIdx);
   if (my !== token) return false;
   if (imgs.length < 2) { showError("No frames found. Check the folder, pattern and count in CONFIG."); return false; }
@@ -177,9 +210,9 @@ function selectColor(i) {
   const idx0 = frac == null
     ? Math.min(Math.max(CONFIG.startFrame - 1, 0), urls.length - 1)
     : Math.min(urls.length - 1, Math.round(frac * urls.length));
-  useUrls(urls, idx0).then(ok => {
+  useUrls(urls, idx0, c.folder).then(ok => {
     if (!ok) return;
-    pos = frac == null ? Math.min(idx0, n - 1) : frac * n;
+    pos = view = frac == null ? Math.min(idx0, n - 1) : frac * n;
     started = true; draw(true);
   });
 }
@@ -202,17 +235,24 @@ function resize() {
   if (n) draw(true); else if (previewImg) paintImage(previewImg);
 }
 
-function paintImage(img) {
-  const W = canvas.width, H = canvas.height;
-  const k = Math.min(W * (1 - 2 * CONFIG.padding) / img.naturalWidth, H * (1 - 2 * CONFIG.padding) / img.naturalHeight) * CONFIG.zoom;
-  const w = img.naturalWidth * k, h = img.naturalHeight * k;
+function paintImage(fr) {
+  const W = canvas.width, H = canvas.height, p = CONFIG.padding, al = alignInfo, a = fr.a;
+  const rw = al ? al.rw : fr.w, rh = al ? al.rh : fr.h;
+  const k = Math.min(W * (1 - 2 * p) / rw, H * (1 - 2 * p) / rh) * CONFIG.zoom;
   ctx.clearRect(0, 0, W, H);
-  ctx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+  if (!al || !a) {                                   // no align.json: centre the whole frame, as before
+    const w = fr.w * k, h = fr.h * k;
+    ctx.drawImage(fr.src, (W - w) / 2, (H - h) / 2, w, h);
+    return;
+  }
+  const ks = k * al.h / a.h;                         // every frame gets the same bike height
+  const gx = W / 2, gy = H / 2 + (al.gy - rh / 2) * k;   // same centre line and same ground line for every frame
+  ctx.drawImage(fr.src, gx - a.cx * ks, gy - a.gy * ks, fr.w * ks, fr.h * ks);
 }
 
 function draw(force) {
   if (!n) return;
-  const idx = ((Math.round(pos) % n) + n) % n;
+  const idx = ((Math.round(view) % n) + n) % n;
   if (idx === shown && !force) return;
   shown = idx;
   paintImage(frames[idx]);
@@ -232,7 +272,7 @@ stage.addEventListener("pointermove", e => {
   const fpp = n / (stage.clientWidth * CONFIG.dragWidthsPerTurn) * (CONFIG.invertDrag ? -1 : 1);
   const d = (e.clientX - lastX) * fpp;
   pos += d; vel = vel * 0.6 + (d / dt) * 0.4;
-  lastX = e.clientX; lastT = now; draw();
+  lastX = e.clientX; lastT = now;
 });
 const end = () => { dragging = false; stage.classList.remove("drag"); if (performance.now() - lastT > 80) vel = 0; };
 stage.addEventListener("pointerup", end);
@@ -240,7 +280,7 @@ stage.addEventListener("pointercancel", end);
 stage.addEventListener("keydown", e => {
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     if (n) dismissHint();
-    auto = false; pos += e.key === "ArrowRight" ? 1 : -1; draw(); e.preventDefault();
+    auto = false; pos += e.key === "ArrowRight" ? 1 : -1; e.preventDefault();
   }
 });
 
@@ -249,10 +289,13 @@ const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 if (reduce) auto = false;
 (function loop(t) {
   const dt = t - prev; prev = t;
-  if (n && !dragging) {
-    if (Math.abs(vel) > 0.0004) { pos += vel * dt; vel *= Math.exp(-dt / 350); }
-    else if (auto) pos += (n / (CONFIG.secondsPerTurn * 1000)) * dt;
-    draw();
+  if (n) {
+    if (!dragging) {
+      if (Math.abs(vel) > 0.0004) { pos += vel * dt; vel *= Math.exp(-dt / 350); }
+      else if (auto) pos += (n / (CONFIG.secondsPerTurn * 1000)) * dt;
+    }
+    view += (pos - view) * (1 - Math.exp(-Math.max(dt, 0) / 45));   // smooths uneven finger movement
+    draw();                                                         // at most one paint per screen refresh
   }
   requestAnimationFrame(loop);
 })(prev);

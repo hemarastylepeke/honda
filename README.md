@@ -325,3 +325,15 @@ Railway's "Website" service serves static files from its edge with no container.
 - Frames are scaled so every bike has the same height. Real perspective differences (the nearer wheel looks bigger) remain unless you shoot further back with a longer lens.
 - `--shadow contact` and `--level` were tested on synthetic test images and on the first bike. Always check them by eye on a new bike.
 - `--shadow real` did not work well on our photos. Prefer `contact`.
+
+---
+
+## 11. Aligning cut-out frames (`align_frames.py`)
+
+If you use the raw cut-outs (from `cutout_only.py`) instead of `normalize_frames.py`, the bike sits at a different size, ground line and centre in every frame, and it bobs while you drag. After any change to the frames, run:
+
+```powershell
+python align_frames.py www\cutouts
+```
+
+This writes `www/cutouts/align.json`. The viewer reads it and draws every frame at the same height, on the same ground line, around the same centre line. Set `align: false` in `CONFIG` to switch it off. The viewer also shrinks each frame once after loading (`maxFrameWidth`, default 1200) to save memory.
