@@ -89,7 +89,7 @@ const CONFIG = {
   autoRotate: false,      // true = turn slowly until the first touch
   secondsPerTurn: 14,     // auto-rotate speed
   dragWidthsPerTurn: 1.0, // stage widths you must drag for one full turn (higher = slower)
-  invertDrag: false,      // set true if the bike turns the wrong way
+  invertDrag: true,      // set true if the bike turns the wrong way
   padding: 0.02,          // empty margin around the frame (fraction of the stage)
   zoom: 1,              // 1 = fit the whole frame; larger makes the bike bigger (edges of the frame get cropped)
   align: false,           // use <folder>/align.json (made by align_frames.py) to keep size, ground line and centre constant
@@ -280,7 +280,7 @@ stage.addEventListener("pointercancel", end);
 stage.addEventListener("keydown", e => {
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     if (n) dismissHint();
-    auto = false; pos += e.key === "ArrowRight" ? 1 : -1; e.preventDefault();
+    auto = false; pos += e.key === "ArrowRight" ? -1 : 1; e.preventDefault();
   }
 });
 
