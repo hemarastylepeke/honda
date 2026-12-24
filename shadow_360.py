@@ -89,7 +89,7 @@ for i in range(N):
     pts = []
     for w in (0, 1):
         x, y = M[w][0][i], M[w][1][i]
-        if (i, w) in seen and abs(seen[i, w][1] - y) < 10*s:
+        if (i, w) in seen and abs(seen[i, w][1] - y) < 25*s:
             x, y = seen[i, w]                 # snap to the real tyre when it agrees
         pts.append(floor(x, y))
     f, r = pts
