@@ -261,25 +261,51 @@ function draw(force) {
   paintImage(frames[idx]);
 }
 
-/* drag + inertia */
+
+
+
+/* drag + inertia: rotate only on a clearly sideways swipe */
+let pid = null, startX = 0, startY = 0;
+
 stage.addEventListener("pointerdown", e => {
-  if (!n) return;
-  dismissHint();
-  dragging = true; auto = false; vel = 0;
-  lastX = e.clientX; lastT = performance.now();
-  stage.setPointerCapture(e.pointerId); stage.classList.add("drag");
+  if (!n || !e.isPrimary || e.button !== 0) return;
+  pid = e.pointerId;
+  startX = e.clientX; startY = e.clientY; vel = 0;
 });
+
 stage.addEventListener("pointermove", e => {
-  if (!dragging) return;
-  const now = performance.now(), dt = Math.max(now - lastT, 1);
+  if (e.pointerId !== pid) return;
+  if (e.pointerType === "mouse" && !(e.buttons & 1)) { pid = null; return; }
+  const now = performance.now();
+
+  if (!dragging) {                                   // still deciding: swipe or scroll?
+    const dx = Math.abs(e.clientX - startX), dy = Math.abs(e.clientY - startY);
+    if (dy > 8 && dy >= dx) { pid = null; return; }  // vertical: leave it to the page
+    if (dx < 8 || dx < dy * 1.5) return;             // not clearly sideways yet
+    dragging = true; auto = false; dismissHint();
+    lastX = e.clientX; lastT = now;
+    stage.setPointerCapture(e.pointerId); stage.classList.add("drag");
+    return;
+  }
+
+  const dt = Math.max(now - lastT, 1);
   const fpp = n / (stage.clientWidth * CONFIG.dragWidthsPerTurn) * (CONFIG.invertDrag ? -1 : 1);
   const d = (e.clientX - lastX) * fpp;
   pos += d; vel = vel * 0.6 + (d / dt) * 0.4;
   lastX = e.clientX; lastT = now;
 });
-const end = () => { dragging = false; stage.classList.remove("drag"); if (performance.now() - lastT > 80) vel = 0; };
+
+const end = e => {
+  if (e.pointerId !== pid) return;
+  pid = null;
+  if (!dragging) return;                             // a tap or a scroll: nothing to do
+  dragging = false; stage.classList.remove("drag");
+  if (e.type === "pointercancel" || performance.now() - lastT > 80) vel = 0;
+};
 stage.addEventListener("pointerup", end);
 stage.addEventListener("pointercancel", end);
+
+
 stage.addEventListener("keydown", e => {
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     if (n) dismissHint();
