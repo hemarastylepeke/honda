@@ -80,8 +80,8 @@ body{background:#fff;color:#15171a}
 // One entry per motorbike, shown top to bottom. Add more colours to a bike to get swatches.
 const frameSet = folder => ({ folder, files: [], pattern: "bike_{n}.webp", count: 36, start: 1, pad: 1 });
 const BIKES = [
-  { title: "Honda Ace 125 Green Red", colors: [{ name: "Green Red", swatch: "#a3121a", ...frameSet("small/") }] },
-  { title: "Honda XL",                colors: [{ name: "Red",       swatch: "#d3161c", ...frameSet("xl/") }] }
+  { title: "Honda XL",                colors: [{ name: "Red",       swatch: "#d3161c", ...frameSet("xl/") }] },
+  { title: "Honda Ace 125 Green Red", colors: [{ name: "Green Red", swatch: "#a3121a", ...frameSet("small/") }] }
 ];
 const SETTINGS = {                  // shared by all bikes
   startFrame: 10,         // which frame is shown first (1 = the first frame in the sequence)
