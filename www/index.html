@@ -50,6 +50,9 @@ canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 .wrap{width:100%;max-width:640px}
 @media (max-width:600px){body{padding:12px}.card{padding:12px 12px 16px}.stage{aspect-ratio:1/1}.badge{width:92px;height:92px;margin:-46px 0 0 -46px}}
 @media (prefers-reduced-motion:reduce){.topbar,.topbar i,.badge{transition:none}}
+.title{margin:4px 0 0;text-align:center;font-size:16px;font-weight:600}
+.wrap .card + .card{margin-top:32px}
+
 /* plain white page, no card */
 body{background:#fff;color:#15171a}
 .card{background:transparent;border:0;border-radius:0;padding:0}
@@ -57,51 +60,45 @@ body{background:#fff;color:#15171a}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap" id="bikes"></div>
+
+<template id="viewerTpl">
   <div class="card">
-    <div class="stage" id="stage" tabindex="0" role="img" aria-label="360 degree view of the motorcycle. Drag or use the left and right arrow keys to rotate.">
-      <canvas id="c"></canvas>
-      <div class="topbar" id="topbar"><i id="bar"></i></div>
-      <div class="badge" id="badge" aria-live="polite"></div>
-      <div class="msg" id="msg" hidden><span id="msgText"></span></div>
+    <div class="stage" tabindex="0" role="img">
+      <canvas></canvas>
+      <div class="topbar"><i class="bar"></i></div>
+      <div class="badge" aria-live="polite"></div>
+      <div class="msg" hidden><span class="msgText"></span></div>
     </div>
-    <div class="colors" id="colors" hidden><div class="sw" id="sw"></div><p id="cname"></p></div>
+    <h2 class="title"></h2>
+    <div class="colors" hidden><div class="sw"></div><p class="cname"></p></div>
   </div>
-</div>
+</template>
 
 <script>
 /* ---------- SETTINGS: edit this block ---------- */
-const CONFIG = {
-  // One entry per paint colour. Add more entries to show swatches.
-  colors: [
-    {
-      name: "Red",
-      swatch: "#a3121a",
-      folder: "small/",  // "" = same folder as this file, or e.g. "frames/blue/"
-      // OPTION A: exact file names, in rotation order (use this when numbers have gaps).
-      files: [],                     // leave empty to use the pattern below
-      // OPTION B: used only if files is empty. Numbered names like bike_001.webp
-      pattern: "bike_{n}.webp",      // {n} is replaced by the frame number
-      count: 36,                     // number of frames: must match the files you actually have
-      start: 1,                      // first frame number
-      pad: 1                         // 1 -> bike_1, bike_2 ... (use 3 for bike_001)
-    }
-    // ,{ name:"Black", swatch:"#1b1b1d", folder:"frames/black/", pattern:"bike_{n}.webp", count:32, start:1, pad:3 }
-  ],
+// One entry per motorbike, shown top to bottom. Add more colours to a bike to get swatches.
+const frameSet = folder => ({ folder, files: [], pattern: "bike_{n}.webp", count: 36, start: 1, pad: 1 });
+const BIKES = [
+  { title: "Honda Ace 125 Green Red", colors: [{ name: "Green Red", swatch: "#a3121a", ...frameSet("small/") }] },
+  { title: "Honda XL",                colors: [{ name: "Red",       swatch: "#d3161c", ...frameSet("xl/") }] }
+];
+const SETTINGS = {                  // shared by all bikes
   startFrame: 10,         // which frame is shown first (1 = the first frame in the sequence)
   autoRotate: false,      // true = turn slowly until the first touch
   secondsPerTurn: 14,     // auto-rotate speed
   dragWidthsPerTurn: 1.0, // stage widths you must drag for one full turn (higher = slower)
-  invertDrag: true,      // set true if the bike turns the wrong way
+  invertDrag: true,       // set true if the bike turns the wrong way
   padding: 0.02,          // empty margin around the frame (fraction of the stage)
-  zoom: 1,              // 1 = fit the whole frame; larger makes the bike bigger (edges of the frame get cropped)
+  zoom: 1,                // 1 = fit the whole frame; larger makes the bike bigger (edges of the frame get cropped)
   align: false,           // use <folder>/align.json (made by align_frames.py) to keep size, ground line and centre constant
   maxFrameWidth: 1440     // frames are shrunk once to this width after loading: much less memory, no re-decoding while dragging
 };
 /* ----------------------------------------------- */
 
-const $ = id => document.getElementById(id);
-const stage = $("stage"), canvas = $("c"), ctx = canvas.getContext("2d");
+function createViewer(CONFIG, root) {
+const $ = name => root.querySelector("." + name);
+const stage = $("stage"), canvas = root.querySelector("canvas"), ctx = canvas.getContext("2d");
 let frames = [], n = 0, pos = 0, vel = 0, dragging = false, auto = CONFIG.autoRotate;
 let view = 0;   // position on screen; eases towards pos
 let lastX = 0, lastT = 0, shown = -1, token = 0, started = false, hintDismissed = false, previewImg = null, alignInfo = null;
@@ -204,7 +201,7 @@ async function useUrls(urls, firstIdx, folder) {
 
 function selectColor(i) {
   const c = CONFIG.colors[i];
-  document.querySelectorAll(".sw button").forEach((b, k) => b.setAttribute("aria-pressed", k === i));
+  root.querySelectorAll(".sw button").forEach((b, k) => b.setAttribute("aria-pressed", k === i));
   $("cname").textContent = c.name;
   const urls = c.files && c.files.length
     ? c.files.map(f => c.folder + encodeURIComponent(f))
@@ -261,51 +258,41 @@ function draw(force) {
   paintImage(frames[idx]);
 }
 
-
-
-
 /* drag + inertia: rotate only on a clearly sideways swipe */
 let pid = null, startX = 0, startY = 0;
-
 stage.addEventListener("pointerdown", e => {
   if (!n || !e.isPrimary || e.button !== 0) return;
   pid = e.pointerId;
   startX = e.clientX; startY = e.clientY; vel = 0;
 });
-
 stage.addEventListener("pointermove", e => {
   if (e.pointerId !== pid) return;
   if (e.pointerType === "mouse" && !(e.buttons & 1)) { pid = null; return; }
   const now = performance.now();
-
   if (!dragging) {                                   // still deciding: swipe or scroll?
     const dx = Math.abs(e.clientX - startX), dy = Math.abs(e.clientY - startY);
     if (dy > 8 && dy >= dx) { pid = null; return; }  // vertical: leave it to the page
-    if (dx < 8 || dx < dy * 1.5) return;             // not clearly sideways yet
+    if (dx < 8 || dx < dy * 1.5) return;
     dragging = true; auto = false; dismissHint();
     lastX = e.clientX; lastT = now;
     stage.setPointerCapture(e.pointerId); stage.classList.add("drag");
     return;
   }
-
   const dt = Math.max(now - lastT, 1);
   const fpp = n / (stage.clientWidth * CONFIG.dragWidthsPerTurn) * (CONFIG.invertDrag ? -1 : 1);
   const d = (e.clientX - lastX) * fpp;
   pos += d; vel = vel * 0.6 + (d / dt) * 0.4;
   lastX = e.clientX; lastT = now;
 });
-
 const end = e => {
   if (e.pointerId !== pid) return;
   pid = null;
-  if (!dragging) return;                             // a tap or a scroll: nothing to do
+  if (!dragging) return;
   dragging = false; stage.classList.remove("drag");
   if (e.type === "pointercancel" || performance.now() - lastT > 80) vel = 0;
 };
 stage.addEventListener("pointerup", end);
 stage.addEventListener("pointercancel", end);
-
-
 stage.addEventListener("keydown", e => {
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     if (n) dismissHint();
@@ -331,7 +318,20 @@ if (reduce) auto = false;
 
 new ResizeObserver(resize).observe(stage);
 buildSwatches();
-selectColor(0);
+// load a bike's frames only when it is about to come on screen
+const io = new IntersectionObserver(es => {
+  if (es.some(e => e.isIntersecting)) { io.disconnect(); selectColor(0); }
+}, { rootMargin: "200px" });
+io.observe(stage);
+}
+
+BIKES.forEach(bike => {
+  const root = document.getElementById("viewerTpl").content.firstElementChild.cloneNode(true);
+  root.querySelector(".title").textContent = bike.title;
+  root.querySelector(".stage").setAttribute("aria-label", "360 degree view of the " + bike.title + ". Swipe sideways or use the arrow keys to rotate.");
+  document.getElementById("bikes").appendChild(root);
+  createViewer({ ...SETTINGS, colors: bike.colors }, root);
+});
 </script>
 </body>
 </html>
